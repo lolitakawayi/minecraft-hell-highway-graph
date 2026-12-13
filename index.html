@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>我的世界 · 地狱高速直通车 —— 图的应用实验</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">
+      <span class="px p1"></span><span class="px p2"></span><span class="px p3"></span>
+      <span class="px p4"></span><span class="px p5"></span><span class="px p6"></span>
+    </div>
+    <div class="brand-text">
+      <h1>我的世界 · 地狱高速直通车</h1>
+      <p>图的应用实验 · 邻接表 / 遍历 / 最小生成树 / 带装备状态的最短路</p>
+    </div>
+  </div>
+  <div class="stats">
+    <div class="stat"><span id="statVertices">0</span><label>顶点 V</label></div>
+    <div class="stat"><span id="statEdges">0</span><label>边 E</label></div>
+    <div class="stat"><span id="statComponents">0</span><label>连通分量</label></div>
+    <div class="stat"><span id="statSeed">—</span><label>地图种子</label></div>
+  </div>
+</header>
+
+<main class="workspace" id="workspace">
+
+  <!-- ========== 左侧：地图与编辑 ========== -->
+  <aside class="panel panel-left" id="panelLeft">
+    <section class="block">
+      <h2>地图</h2>
+      <div class="row">
+        <button id="btnDemo" class="btn btn-ghost" title="加载内置固定演示地图">固定演示地图</button>
+        <button id="btnRandom" class="btn btn-primary" title="按种子随机生成">随机地图</button>
+      </div>
+      <div class="field">
+        <label for="seedInput">随机种子</label>
+        <div class="inline">
+          <input id="seedInput" type="number" min="1" max="4294967295" value="20261211">
+          <button id="btnReseed" class="btn btn-icon" title="换一个种子并重新生成">↻</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="countInput">节点数量 <em id="countHint">10</em></label>
+        <input id="countInput" type="range" min="6" max="20" step="1" value="10">
+      </div>
+      <p class="hint">同一种子生成的地图完全一致，便于复现实验结论。</p>
+    </section>
+
+    <section class="block">
+      <h2>起点 / 终点</h2>
+      <div class="od-line" id="odTag">A 家 → D 城堡</div>
+      <p class="hint">用下面的「设为起点 / 设为终点」工具点节点，或用检查器里的按钮；改动会立刻反映在地图旗帜上。</p>
+    </section>
+
+    <section class="block">
+      <h2>编辑工具</h2>
+      <div class="tool-grid" id="toolGrid">
+        <button class="tool is-active" data-tool="select"><i>◇</i><span>选择 / 拖动</span></button>
+        <button class="tool" data-tool="add"><i>＋</i><span>添加节点</span></button>
+        <button class="tool" data-tool="link"><i>／</i><span>连接两点</span></button>
+        <button class="tool" data-tool="delete"><i>✕</i><span>删除</span></button>
+        <button class="tool" data-tool="start"><i>▶</i><span>设为起点</span></button>
+        <button class="tool" data-tool="end"><i>■</i><span>设为终点</span></button>
+        <button class="tool" data-tool="danger"><i>▧</i><span>框选危险度</span></button>
+        <button class="tool" data-tool="road"><i>═</i><span>切换公路</span></button>
+        <button class="tool" data-tool="terrain"><i>▤</i><span>改写地形</span></button>
+      </div>
+      <div class="field">
+        <label for="terrainPick">地形画笔</label>
+        <select id="terrainPick">
+          <option value="plain">平原 · 通行×1.00 / 建路×1.0</option>
+          <option value="forest">森林 · 通行×1.15 / 建路×1.2</option>
+          <option value="water">水域 · 通行×1.35 / 建路×1.8</option>
+          <option value="mountain">山地 · 通行×1.60 / 建路×2.5</option>
+          <option value="lava">岩浆 · 通行×2.20 / 建路×3.2</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="dangerInput">框选后写入的危险度 <em id="dangerValue">10</em></label>
+        <input id="dangerInput" type="range" min="0" max="100" step="1" value="10">
+      </div>
+      <p class="hint" id="toolHint">拖动节点改变位置；点击节点查看属性。</p>
+    </section>
+
+    <section class="block">
+      <h2>危险区总览 <em class="h2-em" id="dangerCount"></em></h2>
+      <div class="dsum-box" id="dangerSummary">
+        <span class="dsum-none">当前地图没有危险节点</span>
+      </div>
+    </section>
+
+    <section class="block">
+      <h2>已建公路 <em class="h2-em" id="roadCount"></em></h2>
+      <div class="dsum-box dsum-box-road" id="roadSummary">
+        <span class="dsum-none">尚未修建任何公路</span>
+      </div>
+      <p class="hint" id="roadFormula">建设成本 = 距离(格) × 地形建路系数：平原1.0 / 森林1.2 / 水域1.8 / 山地2.5 / 岩浆3.2。传送门视为已建成，成本 0。</p>
+    </section>
+
+    <section class="block">
+      <h2>初始装备</h2>
+      <div class="equip-list" id="equipList">
+        <label class="equip"><input type="checkbox" value="1"><span class="dot dot-weapon"></span><b>武器</b><em>危险耗时 ×0.4</em></label>
+        <label class="equip"><input type="checkbox" value="2"><span class="dot dot-boat"></span><b>船</b><em>水域地形耗时 ÷6</em></label>
+        <label class="equip"><input type="checkbox" value="4"><span class="dot dot-elytra"></span><b>鞘翅</b><em>山地地形耗时 ÷5</em></label>
+        <label class="equip"><input type="checkbox" value="8"><span class="dot dot-potion"></span><b>迅捷药水</b><em>全程耗时 ×0.85</em></label>
+      </div>
+      <p class="hint">出发时携带的装备；村庄等节点的装备会在抵达时自动拾取。</p>
+    </section>
+
+    <section class="block block-inspector">
+      <h2>选中对象</h2>
+      <div id="inspector" class="inspector">
+        <p class="empty">在地图上点击节点查看与编辑属性。</p>
+      </div>
+    </section>
+  </aside>
+
+  <div class="gutter" id="gutterLeft" title="拖动调整左栏宽度"></div>
+
+  <!-- ========== 中间：画布 ========== -->
+  <section class="stage">
+    <div class="stage-head">
+      <div class="stage-title">
+        <span id="mapName">固定演示地图（家 → 城堡）</span>
+        <span class="tag" id="dimTag">结构自检通过</span>
+      </div>
+      <div class="legend">
+        <span><i class="lg lg-plain"></i>平原</span>
+        <span><i class="lg lg-forest"></i>森林</span>
+        <span><i class="lg lg-water"></i>水域</span>
+        <span><i class="lg lg-sand"></i>沙漠</span>
+        <span><i class="lg lg-snow"></i>雪原</span>
+        <span><i class="lg lg-mountain"></i>山地</span>
+        <span><i class="lg lg-lava"></i>岩浆</span>
+        <span><i class="lg lg-nether"></i>下界岩</span>
+        <span><i class="lg lg-portal"></i>传送门</span>
+        <span><i class="lg lg-road"></i>公路</span>
+        <span><i class="lg lg-path"></i>规划路径</span>
+      </div>
+    </div>
+    <div class="canvas-wrap" id="canvasWrap">
+      <canvas id="mapCanvas"></canvas>
+      <div class="canvas-tip" id="canvasTip"></div>
+    </div>
+    <div class="stage-foot">
+      <span id="statusBar">就绪</span>
+      <span class="mono" id="cursorBar">—</span>
+    </div>
+  </section>
+
+  <div class="gutter" id="gutterRight" title="拖动调整右栏宽度"></div>
+
+  <!-- ========== 右侧：算法与结果 ========== -->
+  <aside class="panel panel-right" id="panelRight">
+    <section class="block">
+      <h2>算法执行</h2>
+      <button class="algo algo-bfs" data-algo="bfs">
+        <b>BFS 广度优先</b><em>可达性 / 最少边数路径</em>
+      </button>
+      <button class="algo algo-dfs" data-algo="dfs">
+        <b>DFS 深度优先</b><em>遍历顺序 / 显式栈对照</em>
+      </button>
+      <button class="algo algo-mst" data-algo="mst">
+        <b>Prim 最小生成树</b><em>最低道路建设成本（Kruskal 对拍）</em>
+      </button>
+      <button class="algo algo-dij" data-algo="dijkstra">
+        <b>Dijkstra 最短路</b><em>装备固定，全程不拾取</em>
+      </button>
+      <button class="algo algo-state" data-algo="pickup">
+        <b>状态扩展 Dijkstra</b><em>允许途中拾取装备（绕路更优）</em>
+      </button>
+      <div class="row row-tight">
+        <label class="switch"><input type="checkbox" id="animToggle" checked><span>逐步演示</span></label>
+        <button id="btnClear" class="btn btn-ghost btn-sm">清除结果</button>
+      </div>
+    </section>
+
+    <section class="block block-result">
+      <h2>结果</h2>
+      <div id="result" class="result">
+        <p class="empty">选择左侧地图，点击上方任一算法开始计算。</p>
+      </div>
+    </section>
+
+    <section class="block block-log">
+      <h2>运行日志</h2>
+      <ul id="log" class="log"></ul>
+    </section>
+  </aside>
+</main>
+
+<footer class="bottom">
+  <span>算法与数据结构 A · 综合性实验</span>
+  <span>纯本地运行 · 无外部依赖 · 双击 index.html 即可使用</span>
+</footer>
+
+<!-- 经典脚本按依赖顺序加载，避免 file:// 下的模块限制 -->
+<script src="js/graph.js"></script>
+<script src="js/weights.js"></script>
+<script src="js/algorithms.js"></script>
+<script src="js/map.js"></script>
+<script src="js/render.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
