@@ -677,7 +677,6 @@ const App = {
     }).join("") +
       `<div class="rsum-total">合计 ${Math.round(total)}<span>由 ${Math.round(totalDist)} 格折算</span></div>`;
 
-
     /* 面板下方固定给出公式与系数表，方便对照每一步从哪来 */
     const f = $("roadFormula");
     if (f) {
